@@ -1,0 +1,8 @@
+# Store text with LF and let Git detect binaries (icons stay untouched).
+* text=auto
+
+# Go sources are always LF, even on Windows checkouts with core.autocrlf=true,
+# so gofmt passes on the windows-latest CI runner.
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf
