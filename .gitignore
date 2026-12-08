@@ -1,0 +1,8 @@
+# Local-only spec (kept out of git on purpose)
+SPEC.md
+
+# Build output
+/bin/
+*.exe
+*.test
+*.out
