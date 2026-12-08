@@ -1,13 +1,22 @@
 // Shelf UI: state, rendering and events.
+import './focus.js'; // no stuck focus ring on clicked buttons
 import { api, startHeartbeat } from './api.js';
 import { h, fmtBytes, relTime } from './format.js';
 import { FILTERS, applyQuery, sortProjects, tagCounts } from './filters.js';
 import { renderRows } from './table.js';
+import { icon, fillIcons } from './icons.js';
+import { openCleanDialog } from './clean.js';
+import { openFoldersDialog } from './folders.js';
+import { openPrimaryDialog } from './primary.js';
+import { initDownloads, showDownloads } from './downloads.js';
+import { initCleanup, showCleanup } from './cleanup.js';
 
 const $ = (id) => document.getElementById(id);
 const els = {
   q: $('q'), status: $('status'), rescan: $('rescan'), filters: $('filters'), banner: $('banner'),
   grid: $('grid'), rows: $('rows'), empty: $('empty'), summary: $('summary'), toast: $('toast'),
+  folders: $('folders'), downloads: $('downloads'), cleanup: $('cleanup'),
+  tabs: { projects: $('tab-projects'), downloads: $('tab-downloads'), cleanup: $('tab-cleanup') },
 };
 
 const state = {
@@ -20,6 +29,7 @@ const state = {
   selected: null,
   editing: null,
   visible: [],
+  view: 'projects', // or 'downloads' or 'cleanup'
 };
 
 const PHASES = { discover: 'Finding projects', details: 'Reading git & AI markers', sizes: 'Measuring sizes' };
@@ -27,6 +37,7 @@ const PHASES = { discover: 'Finding projects', details: 'Reading git & AI marker
 // ---------- rendering ----------
 
 function render() {
+  if (state.view !== 'projects') return;
   pruneTagFilters();
   state.visible = sortProjects(applyQuery(state.projects, state.query, state.filters), state.sort);
   if (!state.visible.some((p) => p.id === state.selected)) {
@@ -49,14 +60,14 @@ function pruneTagFilters() {
 }
 
 function renderFilters() {
-  const chip = (id, label, count, dot) => {
+  const chip = (id, label, count, dot, title) => {
     const on = state.filters.has(id);
     return h('button', {
-      type: 'button', class: on ? 'chip on' : 'chip', 'aria-pressed': String(on),
+      type: 'button', class: on ? 'chip on' : 'chip', 'aria-pressed': String(on), title: title || null,
       onclick: () => toggleFilter(id),
     }, dot ? h('span', { class: `dot ${dot}` }) : null, label, h('span', { class: 'n' }, count));
   };
-  const items = FILTERS.map((f) => chip(f.id, f.label, state.projects.filter(f.test).length, f.dot));
+  const items = FILTERS.map((f) => chip(f.id, f.label, state.projects.filter(f.test).length, f.dot, f.title));
   const tags = tagCounts(state.projects);
   if (tags.length) {
     items.push(h('span', { class: 'chip-sep' }));
@@ -113,7 +124,7 @@ function renderEmpty() {
   else if (!state.projects.length) {
     msg = state.status.scanning
       ? 'Looking for projects…'
-      : 'No projects found. Shelf lists the folders inside C:\\Projects (change it in %APPDATA%\\Shelf\\config.json).';
+      : 'No projects found. Use Folders (top right) to choose where Shelf looks.';
   } else if (!state.visible.length) msg = 'No projects match the search and filters.';
   els.empty.hidden = !msg;
   els.empty.textContent = msg;
@@ -194,7 +205,55 @@ const actions = {
   filterTag(tag) {
     toggleFilter(`tag:${tag.toLowerCase()}`);
   },
+  choosePrimary(p) {
+    state.selected = p.id;
+    markSelection();
+    openPrimaryDialog(p, {
+      toast,
+      onSaved(updated) {
+        const i = state.projects.findIndex((x) => x.id === updated.id);
+        if (i >= 0) state.projects[i] = updated;
+        render();
+      },
+    });
+  },
+  clean(p) {
+    state.selected = p.id;
+    markSelection();
+    openCleanDialog(p, {
+      toast,
+      onDone(updated) {
+        if (updated) {
+          const i = state.projects.findIndex((x) => x.id === updated.id);
+          if (i >= 0) state.projects[i] = updated;
+        }
+        render();
+        refresh();
+      },
+    });
+  },
 };
+
+// ---------- views ----------
+
+function setView(name) {
+  state.view = name;
+  for (const [k, btn] of Object.entries(els.tabs)) {
+    btn.classList.toggle('on', k === name);
+    btn.setAttribute('aria-pressed', String(k === name));
+  }
+  for (const el of document.querySelectorAll('[data-view]')) el.hidden = el.dataset.view !== name;
+  if (name === 'projects') {
+    els.banner.hidden = true; // render() decides
+    render();
+  } else if (name === 'downloads') {
+    els.summary.replaceChildren();
+    showDownloads();
+  } else {
+    els.summary.replaceChildren();
+    showCleanup();
+  }
+}
 
 function moveSelection(delta) {
   const v = state.visible;
@@ -250,8 +309,14 @@ for (const th of els.grid.querySelectorAll('th[data-sort]')) {
   });
 }
 
+els.tabs.projects.addEventListener('click', () => setView('projects'));
+els.tabs.downloads.addEventListener('click', () => setView('downloads'));
+els.tabs.cleanup.addEventListener('click', () => setView('cleanup'));
+els.folders.addEventListener('click', () => openFoldersDialog({ toast, onSaved: () => setTimeout(refresh, 300) }));
+
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (state.view !== 'projects' || document.querySelector('dialog[open]')) return;
   const inSearch = e.target === els.q;
   const typing = !inSearch && e.target.matches('input, textarea');
   if (typing) return;
@@ -284,6 +349,12 @@ document.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('focus', () => { if (!state.status.scanning) refresh(); });
+
+// Sort carets are SVG, shown by CSS on the sorted column.
+for (const th of els.grid.querySelectorAll('th[data-sort]')) th.append(icon('caret', { cls: 'caret' }));
+fillIcons();
+initDownloads(els.downloads, { toast });
+initCleanup(els.cleanup, { toast, onChanged: () => setTimeout(refresh, 300) });
 
 startHeartbeat();
 refresh();

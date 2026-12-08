@@ -23,11 +23,23 @@ type fakeOpener struct{ explorer, terminal []string }
 func (f *fakeOpener) Explorer(p string) error { f.explorer = append(f.explorer, p); return nil }
 func (f *fakeOpener) Terminal(p string) error { f.terminal = append(f.terminal, p); return nil }
 
+type fakeBin struct{ paths []string }
+
+// Recycle records the path and "removes" it by renaming it aside, so tests never touch
+// the real Recycle Bin but still see the folder disappear.
+func (f *fakeBin) Recycle(p string) error {
+	f.paths = append(f.paths, p)
+	return os.Rename(p, p+".recycled")
+}
+
 type fixture struct {
-	srv    *Server
-	h      http.Handler
-	opener *fakeOpener
-	root   string
+	srv       *Server
+	h         http.Handler
+	opener    *fakeOpener
+	bin       *fakeBin
+	root      string
+	downloads string
+	appDir    string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -39,7 +51,7 @@ func newFixture(t *testing.T) *fixture {
 		}
 	}
 	sc := scan.New(scan.Options{
-		Roots: []string{root}, Markers: config.DefaultMarkers(), BloatDirs: config.DefaultBloatDirs(),
+		Roots: []string{root}, Markers: config.DefaultMarkers(), BloatRules: config.DefaultBloatRules(),
 		Git: func(context.Context, string, ...string) (string, error) { return "", nil },
 	})
 	if err := sc.Run(context.Background()); err != nil {
@@ -50,19 +62,32 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	op := &fakeOpener{}
+	bin := &fakeBin{}
+	downloads := t.TempDir()
+	appDir := t.TempDir()
 	srv := New(Options{
 		Token: token, Scanner: sc, State: st, Opener: op,
 		Static: fstest.MapFS{
-			"index.html": {Data: []byte("<!doctype html>shelf")},
-			"app.js":     {Data: []byte("export {}")},
+			"index.html":           {Data: []byte("<!doctype html>shelf")},
+			"app.js":               {Data: []byte("export {}")},
+			"favicon.svg":          {Data: []byte("<svg/>")},
+			"icon-128.png":         {Data: []byte("\x89PNG\r\n\x1a\n")},
+			"icon-256.png":         {Data: []byte("\x89PNG\r\n\x1a\nbig")},
+			"manifest.webmanifest": {Data: []byte("{}")},
 		},
+		ConfigPath: filepath.Join(appDir, "config.json"), Home: t.TempDir(),
+		Downloads: downloads, JournalPath: filepath.Join(appDir, "last-sort.json"),
+		Recycler: bin,
 	})
-	return &fixture{srv: srv, h: srv.Handler(), opener: op, root: root}
+	return &fixture{srv: srv, h: srv.Handler(), opener: op, bin: bin, root: root, downloads: downloads, appDir: appDir}
 }
 
 func (f *fixture) do(method, target, body string, hdr map[string]string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, "http://127.0.0.1:5000"+target, strings.NewReader(body))
 	req.Header.Set(TokenHeader, token)
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	for k, v := range hdr {
 		if v == "" {
 			req.Header.Del(k)
@@ -131,6 +156,17 @@ func TestStaticServedWithoutTokenAndWithCSP(t *testing.T) {
 	js := f.do("GET", "/app.js", "", nil)
 	if ct := js.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/javascript") {
 		t.Errorf("app.js content type = %q", ct)
+	}
+}
+
+func TestFaviconICOServesLargePNG(t *testing.T) {
+	f := newFixture(t)
+	rec := f.do("GET", "/favicon.ico", "", map[string]string{TokenHeader: ""})
+	if rec.Code != http.StatusOK || rec.Body.String() != "\x89PNG\r\n\x1a\nbig" {
+		t.Fatalf("favicon.ico: %d %q", rec.Code, rec.Body)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "image/png" {
+		t.Errorf("favicon.ico content type = %q", ct)
 	}
 }
 

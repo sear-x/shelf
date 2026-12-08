@@ -11,11 +11,11 @@ export const BIG_BLOAT = 100 * 1024 * 1024;
 
 const isDirty = (p) => p.git.repo && p.git.changed + p.git.untracked > 0;
 
-// All selected filters must match (AND).
+// All selected filters must match (AND). AI tool chips match the primary AI only.
 export const FILTERS = [
   ...TOOLS.map((t) => ({
-    id: `tool:${t.id}`, label: t.label, dot: `t-${t.id}`,
-    test: (p) => p.tools.includes(t.id),
+    id: `tool:${t.id}`, label: t.label, dot: `t-${t.id}`, title: `Projects where ${t.label} is the primary AI`,
+    test: (p) => p.primaryTool === t.id,
   })),
   { id: 'noai', label: 'No AI', test: (p) => p.tools.length === 0 },
   { id: 'dirty', label: 'Uncommitted', test: isDirty },
@@ -55,7 +55,12 @@ export function applyQuery(projects, query, filters) {
 
 const SORT_KEYS = {
   name: (p) => p.name.toLowerCase(),
-  tools: (p) => p.tools.length,
+  // Grouped by primary AI (in tool order), busiest first within a group when descending.
+  tools: (p) => {
+    const i = TOOLS.findIndex((t) => t.id === p.primaryTool);
+    const use = (p.aiUsage || []).find((u) => u.tool === p.primaryTool);
+    return i < 0 ? -1 : (TOOLS.length - i) * 1e6 + Math.min(use?.sessions || 0, 999999);
+  },
   git: (p) => (p.git.repo ? p.git.changed + p.git.untracked + p.git.ahead : -1),
   size: (p) => p.size.total,
   bloat: (p) => p.size.bloat,

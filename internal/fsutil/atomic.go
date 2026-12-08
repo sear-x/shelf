@@ -1,6 +1,5 @@
-// Package store owns every file Shelf writes: its own state and cache in AppData.
-// Nothing here ever touches a project folder.
-package store
+// Package fsutil holds the one shared way Shelf writes its own files in AppData.
+package fsutil
 
 import (
 	"fmt"
@@ -8,9 +7,9 @@ import (
 	"path/filepath"
 )
 
-// writeFileAtomic writes data to a temp file next to path, then renames it into place,
+// WriteFileAtomic writes data to a temp file next to path, then renames it into place,
 // so a crash never leaves a half-written file.
-func writeFileAtomic(path string, data []byte) error {
+func WriteFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create %s: %w", dir, err)

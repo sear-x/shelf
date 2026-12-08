@@ -1,14 +1,14 @@
 // Builds the project table rows.
-import { h, svg, fmtBytes, relTime, fmtDate } from './format.js';
+import { h, fmtBytes, relTime, fmtDate } from './format.js';
+import { icon } from './icons.js';
 import { TOOLS, BIG_BLOAT } from './filters.js';
-
-const ICON_FOLDER = ['M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z'];
-const ICON_TERMINAL = ['M4 5.5h16v13H4z', 'M8 10l3 2.25L8 14.5', 'M13 15h3.5'];
 
 const stop = (fn) => (e) => {
   e.stopPropagation();
   fn(e);
 };
+
+const none = (title) => h('span', { class: 'dim none', title }, icon('dash'));
 
 // ctx: { selected, editing, multiRoot, actions }
 export function renderRows(tbody, list, ctx) {
@@ -19,6 +19,7 @@ export function renderRows(tbody, list, ctx) {
 
 function row(p, ctx) {
   const a = ctx.actions;
+  const hasBloat = p.size.bloat > 0 && (p.size.done || p.size.stale);
   return h(
     'tr',
     {
@@ -26,54 +27,94 @@ function row(p, ctx) {
       class: p.id === ctx.selected ? 'sel' : null,
       onclick: () => a.select(p.id),
       ondblclick: (e) => {
-        if (!e.target.closest('button, input, .tag')) a.open(p, 'explorer');
+        if (!e.target.closest('button, input, .tag, .bloat-btn, .ai-btn')) a.open(p, 'explorer');
       },
     },
     h('td', null, h('button', {
       class: p.pinned ? 'pin on' : 'pin', type: 'button',
       title: p.pinned ? 'Unpin (P)' : 'Pin to top (P)', 'aria-pressed': String(p.pinned),
+      'aria-label': p.pinned ? `Unpin ${p.name}` : `Pin ${p.name}`,
       onclick: stop(() => a.togglePin(p)),
-    }, p.pinned ? '★' : '☆')),
+    }, icon('star', { filled: p.pinned }))),
     h('td', { title: p.path },
       h('span', { class: 'name' }, p.name),
-      ctx.multiRoot ? h('span', { class: 'root' }, p.root) : null),
-    h('td', null, toolsCell(p)),
+      p.extra ? h('span', { class: 'root', title: 'Tracked on its own (outside your scan folders)' }, p.root)
+        : ctx.multiRoot ? h('span', { class: 'root' }, p.root) : null),
+    h('td', null, toolsCell(p, a)),
     h('td', null, gitCell(p.git)),
     sizeCell(p.size),
-    bloatCell(p.size),
+    bloatCell(p, a),
     h('td', { title: fmtDate(p.modified) }, relTime(p.modified)),
     h('td', null, tagsCell(p, ctx)),
     h('td', null, h('div', { class: 'acts' },
+      hasBloat ? h('button', {
+        class: 'icon', type: 'button', title: 'Clean bloat (to the Recycle Bin)',
+        'aria-label': `Clean bloat in ${p.name}`, onclick: stop(() => a.clean(p)),
+      }, icon('bin')) : null,
       h('button', {
         class: 'icon', type: 'button', title: 'Open in Explorer (Enter)',
         'aria-label': `Open ${p.name} in Explorer`, onclick: stop(() => a.open(p, 'explorer')),
-      }, svg(...ICON_FOLDER)),
+      }, icon('folder')),
       h('button', {
         class: 'icon', type: 'button', title: 'Open in Terminal (T)',
         'aria-label': `Open ${p.name} in Terminal`, onclick: stop(() => a.open(p, 'terminal')),
-      }, svg(...ICON_TERMINAL)))),
+      }, icon('terminal')))),
   );
 }
 
-function toolsCell(p) {
-  const used = TOOLS.filter((t) => p.tools.includes(t.id));
-  if (!used.length) return h('span', { class: 'dim' }, '—');
-  return used.map((t) => h('span', { class: `badge t-${t.id}`, title: t.label }, t.short));
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// usageText describes one tool's footprint, e.g. "Codex · 12 sessions · project has its files".
+function usageText(t, u) {
+  const parts = [t.label];
+  if (u?.sessions) parts.push(plural(u.sessions, 'session'));
+  if (u?.marker) parts.push('project has its files');
+  return parts.join(' · ');
+}
+
+function toolsCell(p, a) {
+  const usage = new Map((p.aiUsage || []).map((u) => [u.tool, u]));
+  const others = TOOLS.filter((t) => (p.otherTools || []).includes(t.id));
+  const primary = TOOLS.find((t) => t.id === p.primaryTool);
+  const touched = TOOLS.filter((t) => usage.get(t.id)?.touchedOnly);
+  const lines = [];
+  if (primary) lines.push(`Primary: ${usageText(primary, usage.get(primary.id))}${p.primaryManual ? ' (chosen by you)' : ''}`);
+  for (const t of others) lines.push(`Also used: ${usageText(t, usage.get(t.id))}`);
+  for (const t of touched) {
+    lines.push(`${t.label} only read files here from another workspace (${plural(usage.get(t.id).sessions || 0, 'record')})`);
+  }
+  lines.push('', 'Click to choose the primary AI');
+
+  const kids = [];
+  if (primary) {
+    kids.push(h('span', { class: `badge primary t-${primary.id}${p.primaryManual ? ' manual' : ''}` }, primary.short));
+  }
+  for (const t of others) kids.push(h('span', { class: `badge minor t-${t.id}` }, t.short));
+  if (!kids.length) {
+    if (!touched.length) lines.unshift('No AI tool markers or history found');
+    kids.push(icon('dash'));
+  }
+  return h('button', {
+    class: 'ai-btn', type: 'button', title: lines.join('\n'),
+    'aria-label': primary ? `Primary AI ${primary.label}; change` : 'Choose primary AI',
+    onclick: stop(() => a.choosePrimary(p)),
+  }, kids);
 }
 
 function gitCell(g) {
-  if (!g.repo) return h('span', { class: 'dim', title: 'Not a git repository' }, '—');
+  if (!g.repo) return none('Not a git repository');
   if (g.error) return h('span', { class: 'g-err', title: g.error }, 'git error');
   const dirty = g.changed + g.untracked;
-  const branchTitle = g.upstream ? `${g.branch} → ${g.upstream}` : `${g.branch} (no upstream: local only)`;
+  const branchTitle = g.upstream ? `${g.branch}, tracking ${g.upstream}` : `${g.branch} (no upstream: local only)`;
   const dirtyTitle = `${g.changed} changed, ${g.untracked} untracked` + (g.conflicts ? `, ${g.conflicts} conflicts` : '');
   return h('div', { class: 'git' },
     h('span', { class: 'branch', title: branchTitle }, g.detached ? `@${g.branch}` : g.branch || '(no commits)'),
+    !g.upstream ? h('span', { class: 'g-local', title: 'No upstream remote: this branch has never been pushed' }, 'local') : null,
     dirty
-      ? h('span', { class: 'g-dirty', title: dirtyTitle }, `●${dirty}`)
-      : h('span', { class: 'g-clean', title: 'Working tree clean' }, '✓'),
-    g.ahead ? h('span', { class: 'g-ahead', title: `${g.ahead} commit(s) to push` }, `↑${g.ahead}`) : null,
-    g.behind ? h('span', { class: 'g-behind', title: `${g.behind} commit(s) to pull` }, `↓${g.behind}`) : null);
+      ? h('span', { class: 'g-dirty', title: dirtyTitle }, icon('dot'), String(dirty))
+      : h('span', { class: 'g-clean', title: 'Working tree clean' }, icon('check')),
+    g.ahead ? h('span', { class: 'g-ahead', title: `${g.ahead} commit(s) to push` }, icon('up'), String(g.ahead)) : null,
+    g.behind ? h('span', { class: 'g-behind', title: `${g.behind} commit(s) to pull` }, icon('down'), String(g.behind)) : null);
 }
 
 const measuring = () => h('td', { class: 'num dim', title: 'Measuring…' }, '…');
@@ -88,20 +129,35 @@ function sizeCell(s) {
   return h('td', { class: s.stale ? 'num stale' : 'num', title }, fmtBytes(s.total));
 }
 
-function bloatCell(s) {
-  if (!s.done && !s.stale) return measuring();
-  if (!s.bloat) return h('td', { class: 'num dim', title: 'No build caches found' }, '—');
+const KIND_LABEL = { cache: 'Caches', build: 'Build output' };
+
+function bloatTitle(s) {
   const pct = s.total ? Math.round((100 * s.bloat) / s.total) : 0;
-  const title = [
-    `${fmtBytes(s.bloat)} rebuildable (${pct}% of project)`,
-    ...(s.bloatDirs || []).map((d) => `${fmtBytes(d.bytes).padStart(9)}   ${d.rel}`),
-  ].join('\n');
+  const lines = [`${fmtBytes(s.bloat)} rebuildable (${pct}% of project)`];
+  for (const kind of ['cache', 'build']) {
+    const dirs = (s.bloatDirs || []).filter((d) => (d.kind || 'cache') === kind);
+    if (!dirs.length) continue;
+    lines.push('', `${KIND_LABEL[kind]}: ${fmtBytes(kind === 'cache' ? s.cache : s.build)}`);
+    for (const d of dirs) lines.push(`${fmtBytes(d.bytes).padStart(9)}   ${d.rel}`);
+  }
+  lines.push('', 'Click to clean (sends to the Recycle Bin)');
+  return lines.join('\n');
+}
+
+function bloatCell(p, a) {
+  const s = p.size;
+  if (!s.done && !s.stale) return measuring();
+  if (!s.bloat) return h('td', { class: 'num' }, none('No caches or build output found'));
+  const pct = s.total ? Math.round((100 * s.bloat) / s.total) : 0;
   const fill = h('i');
   fill.style.width = `${pct}%`; // CSSOM, allowed by the strict CSP (inline style attributes are not)
-  return h('td', { class: s.stale ? 'num stale' : 'num', title },
-    h('div', { class: 'bloat' },
-      h('span', { class: s.bloat > BIG_BLOAT ? 'big' : null }, fmtBytes(s.bloat)),
-      h('span', { class: 'meter' }, fill)));
+  return h('td', { class: s.stale ? 'num stale' : 'num' },
+    h('button', {
+      class: 'bloat-btn', type: 'button', title: bloatTitle(s),
+      'aria-label': `Clean ${fmtBytes(s.bloat)} of bloat in ${p.name}`, onclick: stop(() => a.clean(p)),
+    },
+    h('span', { class: s.bloat > BIG_BLOAT ? 'big' : null }, fmtBytes(s.bloat)),
+    h('span', { class: 'meter' }, fill)));
 }
 
 function tagsCell(p, ctx) {
@@ -113,7 +169,7 @@ function tagsCell(p, ctx) {
       h('button', {
         class: 'x', type: 'button', title: `Remove “${t}”`, 'aria-label': `Remove tag ${t}`,
         onclick: stop(() => a.setTags(p, p.tags.filter((x) => x !== t))),
-      }, '×'))),
+      }, icon('close')))),
     h('button', { class: 'add', type: 'button', title: 'Add tags', onclick: stop(() => a.startEdit(p.id)) }, '+ tag'));
 }
 

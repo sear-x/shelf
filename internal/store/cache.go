@@ -5,10 +5,11 @@ import (
 	"os"
 	"time"
 
+	"shelf/internal/fsutil"
 	"shelf/internal/scan"
 )
 
-const cacheVersion = 1
+const cacheVersion = 3 // 2: bloat folders carry a kind; 3: primary AI and per-tool usage
 
 type cacheFile struct {
 	Version  int            `json:"version"`
@@ -36,5 +37,5 @@ func SaveCache(path string, projects []scan.Project) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, raw)
+	return fsutil.WriteFileAtomic(path, raw)
 }

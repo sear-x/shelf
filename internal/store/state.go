@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"shelf/internal/fsutil"
 	"shelf/internal/scan"
 )
 
@@ -24,11 +25,18 @@ const (
 type Meta struct {
 	Tags   []string `json:"tags"`
 	Pinned bool     `json:"pinned"`
+	// PrimaryAI overrides the detected primary AI tool ("" means automatic).
+	PrimaryAI string `json:"primaryAI,omitempty"`
 }
+
+func (m Meta) empty() bool { return len(m.Tags) == 0 && !m.Pinned && m.PrimaryAI == "" }
 
 type stateFile struct {
 	Version  int             `json:"version"`
 	Projects map[string]Meta `json:"projects"` // keyed by scan.PathKey
+	// CleanupKept lists Cleanup suggestions the user chose to keep (by suggestion id),
+	// with when they did. Shelf stops suggesting them.
+	CleanupKept map[string]time.Time `json:"cleanupKept,omitempty"`
 }
 
 // State holds tags and pins, saved to a JSON file on every change.
@@ -60,6 +68,7 @@ func OpenState(path string) (*State, error) {
 	if f.Projects != nil {
 		s.data.Projects = f.Projects
 	}
+	s.data.CleanupKept = f.CleanupKept
 	return s, nil
 }
 
@@ -77,7 +86,7 @@ func (s *State) Set(path string, m Meta) (Meta, error) {
 	defer s.mu.Unlock()
 	key := scan.PathKey(path)
 	prev, had := s.data.Projects[key]
-	if len(m.Tags) == 0 && !m.Pinned {
+	if m.empty() {
 		delete(s.data.Projects, key)
 	} else {
 		s.data.Projects[key] = m
@@ -93,12 +102,50 @@ func (s *State) Set(path string, m Meta) (Meta, error) {
 	return m, nil
 }
 
+// Kept returns the Cleanup suggestion ids the user chose to keep.
+func (s *State) Kept() map[string]time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]time.Time, len(s.data.CleanupKept))
+	for k, v := range s.data.CleanupKept {
+		out[k] = v
+	}
+	return out
+}
+
+// SetKept marks a Cleanup suggestion as kept (Shelf stops suggesting it) or not.
+func (s *State) SetKept(id string, kept bool, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prev, had := s.data.CleanupKept[id]
+	if kept == had {
+		return nil
+	}
+	if kept {
+		if s.data.CleanupKept == nil {
+			s.data.CleanupKept = map[string]time.Time{}
+		}
+		s.data.CleanupKept[id] = now
+	} else {
+		delete(s.data.CleanupKept, id)
+	}
+	if err := s.saveLocked(); err != nil {
+		if had {
+			s.data.CleanupKept[id] = prev
+		} else {
+			delete(s.data.CleanupKept, id)
+		}
+		return err
+	}
+	return nil
+}
+
 func (s *State) saveLocked() error {
 	raw, err := json.MarshalIndent(s.data, "", "  ")
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(s.path, raw)
+	return fsutil.WriteFileAtomic(s.path, raw)
 }
 
 // NormalizeTags trims, collapses spaces, limits length and count, and removes

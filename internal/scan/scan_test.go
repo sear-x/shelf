@@ -33,7 +33,7 @@ func TestDiscover(t *testing.T) {
 	writeFile(t, filepath.Join(root, "notes.txt"), 3)
 	junction := mkJunction(t, filepath.Join(root, "linked"), filepath.Join(root, "Leveling (neon-xhigh)"))
 
-	entries, errs := Discover([]string{root, filepath.Join(root, "missing-root")})
+	entries, errs := Discover([]string{root, filepath.Join(root, "missing-root")}, nil)
 	if len(errs) != 1 {
 		t.Fatalf("want 1 error for the missing root, got %v", errs)
 	}
@@ -80,7 +80,7 @@ func TestDetectTools(t *testing.T) {
 		dir := filepath.Join(projects, c.name)
 		mkdir(t, dir)
 		c.setup(dir)
-		got := DetectTools(dir, config.DefaultMarkers(), claudeDir)
+		got := DetectTools(dir, config.DefaultMarkers(), claudeDir, nil)
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
@@ -98,8 +98,8 @@ func TestMeasureSize(t *testing.T) {
 	writeFile(t, filepath.Join(dir, ".git", "build", "x"), 10)    // "build" inside .git is not bloat
 	loop := mkJunction(t, filepath.Join(dir, "src", "loop"), dir)
 
-	bloat := map[string]bool{"node_modules": true, "dist": true, "build": true}
-	info, newest := MeasureSize(context.Background(), dir, bloat)
+	writeFile(t, filepath.Join(dir, "web", "package.json"), 0) // makes web/dist JS build output
+	info, newest := MeasureSize(context.Background(), dir, NewBloatRules(config.DefaultBloatRules()))
 
 	if !info.Done {
 		t.Error("want Done")
@@ -110,11 +110,15 @@ func TestMeasureSize(t *testing.T) {
 	if info.Bloat != 1800 {
 		t.Errorf("Bloat = %d, want 1800", info.Bloat)
 	}
-	if info.Files != 7 {
-		t.Errorf("Files = %d, want 7", info.Files)
+	if info.Files != 8 {
+		t.Errorf("Files = %d, want 8", info.Files)
+	}
+	if info.Cache != 1500 || info.Build != 300 {
+		t.Errorf("Cache = %d, Build = %d; want 1500 and 300", info.Cache, info.Build)
 	}
 	if len(info.BloatDirs) != 2 || info.BloatDirs[0].Rel != "node_modules" || info.BloatDirs[0].Bytes != 1500 ||
-		info.BloatDirs[1].Rel != filepath.Join("web", "dist") {
+		info.BloatDirs[0].Kind != config.KindCache ||
+		info.BloatDirs[1].Rel != filepath.Join("web", "dist") || info.BloatDirs[1].Kind != config.KindBuild {
 		t.Errorf("BloatDirs = %+v", info.BloatDirs)
 	}
 	if newest.IsZero() {
@@ -149,7 +153,7 @@ func TestScannerRunAndSeed(t *testing.T) {
 
 	var completed []Project
 	s := New(Options{
-		Roots: []string{root}, Markers: config.DefaultMarkers(), BloatDirs: config.DefaultBloatDirs(),
+		Roots: []string{root}, Markers: config.DefaultMarkers(), BloatRules: config.DefaultBloatRules(),
 		Git:        func(context.Context, string, ...string) (string, error) { return "", nil },
 		OnComplete: func(ps []Project) { completed = ps },
 	})

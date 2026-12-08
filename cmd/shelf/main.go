@@ -28,21 +28,23 @@ import (
 
 func main() {
 	noWindow := flag.Bool("no-window", false, "print the URL instead of opening a window, and run until Ctrl+C (development)")
+	configPath := flag.String("config", "", `use this config.json instead of %APPDATA%\Shelf\config.json; its folder also holds state and the undo journal (testing)`)
 	flag.Parse()
-	if err := run(*noWindow); err != nil {
+	if err := run(*noWindow, *configPath); err != nil {
 		winproc.Alert("Shelf", err.Error())
 		os.Exit(1)
 	}
 }
 
-func run(noWindow bool) error {
-	cfg, err := config.Load()
+func run(noWindow bool, configPath string) error {
+	cfg, err := config.Load(configPath)
 	if err != nil {
 		return err
 	}
 	logger, closeLog := openLog(cfg.LogPath, noWindow)
 	defer closeLog()
-	logger.Printf("roots: %v", cfg.Roots)
+	logger.Printf("config: %s", cfg.ConfigPath)
+	logger.Printf("roots: %v; extra projects: %v; downloads: %s", cfg.Roots, cfg.ExtraProjects, cfg.Downloads)
 
 	state, err := store.OpenState(cfg.StatePath)
 	if state == nil {
@@ -58,10 +60,12 @@ func run(noWindow bool) error {
 	defer cancelScan()
 
 	scanner := scan.New(scan.Options{
-		Roots:             cfg.Roots,
-		Markers:           cfg.Markers,
-		BloatDirs:         cfg.BloatDirs,
-		ClaudeProjectsDir: cfg.ClaudeProjectsDir,
+		Roots:      cfg.Roots,
+		Extras:     cfg.ExtraProjects,
+		Markers:    cfg.Markers,
+		BloatRules: cfg.BloatRules,
+		History:    cfg.History,
+		Logf:       logger.Printf,
 		OnComplete: func(ps []scan.Project) {
 			if err := store.SaveCache(cfg.CachePath, ps); err != nil {
 				logger.Printf("save cache: %v", err)
@@ -77,6 +81,8 @@ func run(noWindow bool) error {
 	srv := server.New(server.Options{
 		Token: token, Scanner: scanner, State: state, Opener: launch.System{},
 		Static: web.FS, ScanCtx: scanCtx, Log: logger,
+		ConfigPath: cfg.ConfigPath, Home: cfg.Home, Downloads: cfg.Downloads,
+		JournalPath: cfg.JournalPath, DiscoverSkip: discoverSkip(), Markers: cfg.Markers,
 	})
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -112,6 +118,18 @@ func run(noWindow bool) error {
 	_ = httpSrv.Shutdown(shutCtx)
 	logger.Print("bye")
 	return nil
+}
+
+// discoverSkip lists folders whose contents are never suggested as projects:
+// temp folders, AppData and system folders.
+func discoverSkip() []string {
+	dirs := []string{os.TempDir()}
+	for _, env := range []string{"APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "WINDIR", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"} {
+		if v := os.Getenv(env); v != "" {
+			dirs = append(dirs, v)
+		}
+	}
+	return dirs
 }
 
 // openWindow opens the UI as an Edge/Chrome app window and returns its process,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -67,6 +68,20 @@ func TestScanChangesNothing(t *testing.T) {
 	writeFile(t, filepath.Join(web, "node_modules", "lib", "a.js"), 400)
 	writeFile(t, filepath.Join(web, ".next", "cache", "b"), 100)
 	mkdir(t, filepath.Join(claudeDir, EncodeClaudePath(web)))
+	writeFile(t, filepath.Join(claudeDir, "other", "s.jsonl"), 0)
+
+	// Codex and Antigravity history that mention a project.
+	codexDir := t.TempDir()
+	agDir := t.TempDir()
+	leveling := filepath.Join(root, "Leveling (neon-xhigh)")
+	stateJSON := `{"local-projects":{"a":{"rootPaths":[` + jsonString(leveling) + `]}}}`
+	if err := os.WriteFile(filepath.Join(codexDir, ".codex-global-state.json"), []byte(stateJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	agURI := "file:///" + filepath.ToSlash(web) + "/index.html"
+	if err := os.WriteFile(filepath.Join(agDir, "agyhub_summaries_proto.pb"), []byte("\x0a\x00"+agURI+"\x12"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	writeFile(t, filepath.Join(root, "Leveling (neon-xhigh)", "AGENTS.md"), 10)
 	mkJunction(t, filepath.Join(root, "Leveling (neon-xhigh)", "loop"), root)
@@ -90,11 +105,13 @@ func TestScanChangesNothing(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	before := snapshot(t, root)
 	beforeClaude := snapshot(t, claudeDir)
+	beforeCodex := snapshot(t, codexDir)
+	beforeAG := snapshot(t, agDir)
 
 	scanStart := time.Now()
 	s := New(Options{
-		Roots: []string{root}, Markers: config.DefaultMarkers(), BloatDirs: config.DefaultBloatDirs(),
-		ClaudeProjectsDir: claudeDir,
+		Roots: []string{root}, Markers: config.DefaultMarkers(), BloatRules: config.DefaultBloatRules(),
+		History: config.HistoryPaths{ClaudeProjects: claudeDir, CodexDir: codexDir, AntigravityDir: agDir},
 	})
 	if err := s.Run(context.Background()); err != nil {
 		t.Fatal(err)
@@ -112,6 +129,13 @@ func TestScanChangesNothing(t *testing.T) {
 		}
 	}
 	diffSnapshots(t, "claude history", beforeClaude, snapshot(t, claudeDir))
+	diffSnapshots(t, "codex history", beforeCodex, snapshot(t, codexDir))
+	diffSnapshots(t, "antigravity history", beforeAG, snapshot(t, agDir))
+}
+
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }
 
 func diffSnapshots(t *testing.T, label string, before, after map[string]fileState) {

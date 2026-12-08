@@ -4,27 +4,39 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#111316">
   <title>Shelf</title>
-  <link rel="icon" href="data:,">
+  <link rel="icon" type="image/svg+xml" sizes="any" href="favicon.svg">
+  <link rel="icon" type="image/png" sizes="256x256" href="icon-256.png">
+  <link rel="icon" type="image/png" sizes="128x128" href="icon-128.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
+  <link rel="apple-touch-icon" href="icon-256.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="app.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
   <header class="bar">
-    <div class="brand">Shelf</div>
-    <label class="search">
+    <div class="brand"><img src="favicon.svg" alt="" width="18" height="18">Shelf</div>
+    <nav class="tabs" aria-label="Views">
+      <button id="tab-projects" class="tab on" type="button" aria-pressed="true">Projects</button>
+      <button id="tab-downloads" class="tab" type="button" aria-pressed="false">Downloads</button>
+      <button id="tab-cleanup" class="tab" type="button" aria-pressed="false">Cleanup</button>
+    </nav>
+    <label class="search" data-view="projects">
       <span class="visually-hidden">Search projects</span>
-      <input id="q" type="search" placeholder="Search name, tag, branch…" autocomplete="off" spellcheck="false">
+      <input id="q" type="search" placeholder="Search name, tag or branch" autocomplete="off" spellcheck="false">
       <kbd>/</kbd>
     </label>
     <div id="status" class="status" aria-live="polite"></div>
-    <button id="rescan" class="btn" type="button" title="Scan the project folders again">Rescan</button>
+    <button id="folders" class="btn with-icon" type="button" title="Choose which folders Shelf watches"><span data-icon="folders"></span>Folders</button>
+    <button id="rescan" class="btn" type="button" title="Scan the project folders again" data-view="projects">Rescan</button>
   </header>
 
-  <nav id="filters" class="filters" aria-label="Filters"></nav>
-  <div id="banner" class="banner" hidden></div>
+  <nav id="filters" class="filters" aria-label="Filters" data-view="projects"></nav>
+  <div id="banner" class="banner" hidden data-view="projects"></div>
 
-  <main id="main">
+  <main id="main" data-view="projects">
     <table id="grid" class="grid">
       <colgroup>
         <col class="w-pin"><col class="w-name"><col class="w-ai"><col class="w-git">
@@ -32,7 +44,7 @@
       </colgroup>
       <thead>
         <tr>
-          <th data-sort="pinned" title="Pinned projects stay on top">★</th>
+          <th data-sort="pinned" title="Pinned projects stay on top"><span class="th-icon" data-icon="star"></span><span class="visually-hidden">Pinned</span></th>
           <th data-sort="name">Project</th>
           <th data-sort="tools">AI</th>
           <th data-sort="git">Git</th>
@@ -48,9 +60,18 @@
     <div id="empty" class="empty" hidden></div>
   </main>
 
+  <main id="downloads" class="dl" data-view="downloads" hidden></main>
+
+  <main id="cleanup" class="dl cu" data-view="cleanup" hidden></main>
+
   <footer class="foot">
     <span id="summary"></span>
-    <span class="keys"><kbd>↑</kbd><kbd>↓</kbd> select · <kbd>Enter</kbd> Explorer · <kbd>T</kbd> Terminal · <kbd>P</kbd> pin</span>
+    <span class="keys" data-view="projects">
+      <span class="key"><kbd><span data-icon="up"></span></kbd><kbd><span data-icon="down"></span></kbd>Select</span>
+      <span class="key"><kbd>Enter</kbd>Explorer</span>
+      <span class="key"><kbd>T</kbd>Terminal</span>
+      <span class="key"><kbd>P</kbd>Pin</span>
+    </span>
   </footer>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

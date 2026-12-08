@@ -1,6 +1,6 @@
 //go:build windows
 
-package scan
+package fsinfo
 
 import (
 	"io/fs"
@@ -21,18 +21,27 @@ func winAttrs(fi fs.FileInfo) (uint32, bool) {
 	return 0, false
 }
 
-// isLinkedDir reports whether an entry is a junction or a symlink to a folder.
+// IsLinkedDir reports whether an entry is a junction or a symlink to a folder.
 // Shelf never enters or counts these, so it cannot loop or double-count.
 // (Reparse-point files such as OneDrive placeholders are still counted as files.)
-func isLinkedDir(fi fs.FileInfo) bool {
+func IsLinkedDir(fi fs.FileInfo) bool {
 	if a, ok := winAttrs(fi); ok {
 		return a&attrReparsePoint != 0 && a&attrDirectory != 0
 	}
 	return fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0
 }
 
-// isHiddenOrSystem reports Windows hidden/system folders, which are not treated as projects.
-func isHiddenOrSystem(fi fs.FileInfo) bool {
+// IsReparse reports any reparse point: junctions, symlinks, and placeholder files
+// such as OneDrive cloud-only files. Shelf never moves or recycles through these.
+func IsReparse(fi fs.FileInfo) bool {
+	if a, ok := winAttrs(fi); ok {
+		return a&attrReparsePoint != 0
+	}
+	return fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0
+}
+
+// IsHiddenOrSystem reports Windows hidden/system items.
+func IsHiddenOrSystem(fi fs.FileInfo) bool {
 	a, ok := winAttrs(fi)
 	return ok && a&(attrHidden|attrSystem) != 0
 }
