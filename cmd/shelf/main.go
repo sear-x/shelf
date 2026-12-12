@@ -29,7 +29,12 @@ import (
 func main() {
 	noWindow := flag.Bool("no-window", false, "print the URL instead of opening a window, and run until Ctrl+C (development)")
 	configPath := flag.String("config", "", `use this config.json instead of %APPDATA%\Shelf\config.json; its folder also holds state and the undo journal (testing)`)
+	doInstall := flag.Bool("install", false, `copy Shelf to %LOCALAPPDATA%\Programs\Shelf and add it to the Start menu`)
+	doUninstall := flag.Bool("uninstall", false, "remove the Start menu entry and the installed copy (settings are kept)")
 	flag.Parse()
+	if *doInstall || *doUninstall {
+		os.Exit(runSetup(*doInstall))
+	}
 	if err := run(*noWindow, *configPath); err != nil {
 		winproc.Alert("Shelf", err.Error())
 		os.Exit(1)
@@ -108,7 +113,14 @@ func run(noWindow bool, configPath string) error {
 		fmt.Println("Press Ctrl+C to stop.")
 		<-ctx.Done()
 	} else {
-		waitForExit(ctx, openWindow(url, cfg.BrowserDir, logger), srv.LastHeartbeat, logger)
+		win := openWindow(url, cfg.BrowserDir, logger)
+		if err := writeIcon(cfg.IconPath); err != nil {
+			logger.Printf("write icon: %v", err)
+		}
+		exe, _ := os.Executable()
+		pageLoaded := func() bool { return !srv.LastHeartbeat().IsZero() }
+		go brandWindow(ctx, win, pageLoaded, appIdentity(exe, cfg.IconPath), logger)
+		waitForExit(ctx, win, srv.LastHeartbeat, logger)
 	}
 
 	cancelScan()
@@ -118,6 +130,29 @@ func run(noWindow bool, configPath string) error {
 	_ = httpSrv.Shutdown(shutCtx)
 	logger.Print("bye")
 	return nil
+}
+
+// runSetup handles -install / -uninstall and reports the result in a dialog, since
+// the app has no console. It returns the process exit code.
+func runSetup(installing bool) int {
+	p, err := defaultInstallPaths()
+	if err == nil {
+		if installing {
+			err = install(p)
+		} else {
+			err = uninstall(p)
+		}
+	}
+	switch {
+	case err != nil:
+		winproc.Alert("Shelf", err.Error())
+		return 1
+	case installing:
+		winproc.Info("Shelf", "Shelf is installed and in the Start menu.\n\nTo pin it, open Start, find Shelf under All apps, right-click it and choose Pin to Start or Pin to taskbar.")
+	default:
+		winproc.Info("Shelf", "Shelf was removed from the Start menu. Your settings and tags are kept.")
+	}
+	return 0
 }
 
 // discoverSkip lists folders whose contents are never suggested as projects:

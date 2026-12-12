@@ -53,6 +53,7 @@ type Config struct {
 	CachePath   string // last scan results
 	LogPath     string // diagnostics log
 	BrowserDir  string // dedicated Edge/Chrome profile for the app window
+	IconPath    string // copy of the app icon, for the taskbar's relaunch icon
 }
 
 // DefaultRoot is used when the user config names no roots.
@@ -127,6 +128,7 @@ func Load(configPath string) (Config, error) {
 		CachePath:   filepath.Join(appLocal, "cache.json"),
 		LogPath:     filepath.Join(appLocal, "shelf.log"),
 		BrowserDir:  filepath.Join(appLocal, "browser"),
+		IconPath:    filepath.Join(appLocal, "shelf.ico"),
 	}
 
 	u, err := ReadUser(configPath)

@@ -1,8 +1,38 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" shape-rendering="crispEdges">
-  <rect width="32" height="32" rx="7" fill="#131518" shape-rendering="geometricPrecision"/>
-  <rect x=".5" y=".5" width="31" height="31" rx="6.5" fill="none" stroke="#2a2e34" shape-rendering="geometricPrecision"/>
-  <rect x="7" y="9" width="5" height="13" fill="#7aa7ff"/>
-  <rect x="13" y="12" width="5" height="10" fill="#6fc3a7"/>
-  <rect x="19" y="7" width="5" height="15" fill="#d98a63"/>
-  <rect x="5" y="23" width="22" height="3" fill="#d9dce1"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Vector twin of internal/appicon (32-unit grid); keep the two in step. -->
+  <defs>
+    <linearGradient id="lit" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#000" stop-opacity=".1"/>
+    </linearGradient>
+    <linearGradient id="shelf" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f1f3f7"/>
+      <stop offset="1" stop-color="#b9c0cc"/>
+    </linearGradient>
+    <radialGradient id="shadow" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#000" stop-opacity=".38"/>
+      <stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="16" cy="29.2" rx="14.5" ry="1.8" fill="url(#shadow)"/>
+  <g transform="translate(30.5 26) rotate(-16)">
+    <rect x="-5" y="-19" width="5" height="20" rx=".4" fill="#f08a5d"/>
+    <rect x="-5" y="-19" width="5" height="20" rx=".4" fill="url(#lit)"/>
+    <rect x="-5" y="-17" width="5" height="1" fill="#ad6343"/>
+    <rect x="-5" y="-3" width="5" height="1" fill="#ad6343"/>
+  </g>
+  <rect x="3" y="4" width="6" height="23" rx=".4" fill="#4f7fe8"/>
+  <rect x="10" y="8" width="4" height="19" rx=".4" fill="#9cc0ff"/>
+  <rect x="15" y="2" width="6" height="25" rx=".4" fill="#2f5bd0"/>
+  <g fill="url(#lit)">
+    <rect x="3" y="4" width="6" height="23" rx=".4"/>
+    <rect x="10" y="8" width="4" height="19" rx=".4"/>
+    <rect x="15" y="2" width="6" height="25" rx=".4"/>
+  </g>
+  <g fill="#000" fill-opacity=".28">
+    <rect x="3" y="6" width="6" height="1"/><rect x="3" y="23" width="6" height="1"/>
+    <rect x="10" y="10" width="4" height="1"/><rect x="10" y="23" width="4" height="1"/>
+    <rect x="15" y="4" width="6" height="1"/><rect x="15" y="23" width="6" height="1"/>
+  </g>
+  <rect x="1.5" y="26" width="29" height="2.5" rx="1.1" fill="url(#shelf)"/>
 </svg>

@@ -39,7 +39,7 @@ It also has three tidy-up tools, and all of them always preview first:
 - The server listens on the loopback address only, rejects requests for any other host
   name, and requires a per-run token for every API call.
 - Its own files live under `%APPDATA%\Shelf` (settings, tags and pins, `last-sort.json`)
-  and `%LOCALAPPDATA%\Shelf` (scan cache, log, browser profile). Closing the window exits
+  and `%LOCALAPPDATA%\Shelf` (scan cache, log, browser profile, icon). Closing the window exits
   the app.
 
 ## Requirements
@@ -54,6 +54,19 @@ It also has three tidy-up tools, and all of them always preview first:
 go build -trimpath -ldflags "-s -w -H=windowsgui" -o bin\shelf.exe .\cmd\shelf
 .\bin\shelf.exe
 ```
+
+To add Shelf to the Start menu, run it once with `-install`:
+
+```powershell
+.\bin\shelf.exe -install
+```
+
+This copies Shelf to `%LOCALAPPDATA%\Programs\Shelf` (no admin rights needed) and adds a
+Start menu shortcut. Then open Start, find Shelf under All apps, right-click it and choose
+**Pin to Start** or **Pin to taskbar**; Windows only lets you, not programs, pin things.
+The running window shares the shortcut's identity, so it shows the Shelf icon on the
+taskbar and groups with the pin. `-uninstall` removes the shortcut and the installed copy
+and keeps your settings.
 
 For development, `go run ./cmd/shelf -no-window` prints a URL and logs to the console.
 Add `-config <path>\config.json` to use a sandbox: its folder then also holds the state,

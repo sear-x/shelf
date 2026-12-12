@@ -17,3 +17,6 @@ func NewConsole(cmd *exec.Cmd) {}
 
 // Alert prints to stderr outside Windows.
 func Alert(title, msg string) { fmt.Fprintf(os.Stderr, "%s: %s\n", title, msg) }
+
+// Info prints to stdout outside Windows.
+func Info(title, msg string) { fmt.Printf("%s: %s\n", title, msg) }

@@ -205,22 +205,13 @@ var staticTypes = map[string]string{
 	".css":         "text/css; charset=utf-8",
 	".svg":         "image/svg+xml",
 	".png":         "image/png",
+	".ico":         "image/x-icon",
 	".webmanifest": "application/manifest+json",
 }
-
-// faviconFile is what /favicon.ico serves.
-const faviconFile = "icon-256.png"
 
 func staticHandler(fsys fs.FS) http.Handler {
 	files := http.FileServerFS(fsys)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Edge asks for /favicon.ico for the app window's taskbar icon; answer with the
-		// large PNG so the icon stays crisp on high-DPI screens.
-		if r.URL.Path == "/favicon.ico" {
-			w.Header().Set("Content-Type", "image/png")
-			http.ServeFileFS(w, r, fsys, faviconFile)
-			return
-		}
 		if t, ok := staticTypes[path.Ext(r.URL.Path)]; ok {
 			w.Header().Set("Content-Type", t)
 		}

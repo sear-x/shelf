@@ -72,7 +72,7 @@ func newFixture(t *testing.T) *fixture {
 			"app.js":               {Data: []byte("export {}")},
 			"favicon.svg":          {Data: []byte("<svg/>")},
 			"icon-128.png":         {Data: []byte("\x89PNG\r\n\x1a\n")},
-			"icon-256.png":         {Data: []byte("\x89PNG\r\n\x1a\nbig")},
+			"favicon.ico":          {Data: []byte("\x00\x00\x01\x00ico")},
 			"manifest.webmanifest": {Data: []byte("{}")},
 		},
 		ConfigPath: filepath.Join(appDir, "config.json"), Home: t.TempDir(),
@@ -159,13 +159,13 @@ func TestStaticServedWithoutTokenAndWithCSP(t *testing.T) {
 	}
 }
 
-func TestFaviconICOServesLargePNG(t *testing.T) {
+func TestFaviconICOServed(t *testing.T) {
 	f := newFixture(t)
 	rec := f.do("GET", "/favicon.ico", "", map[string]string{TokenHeader: ""})
-	if rec.Code != http.StatusOK || rec.Body.String() != "\x89PNG\r\n\x1a\nbig" {
+	if rec.Code != http.StatusOK || rec.Body.String() != "\x00\x00\x01\x00ico" {
 		t.Fatalf("favicon.ico: %d %q", rec.Code, rec.Body)
 	}
-	if ct := rec.Header().Get("Content-Type"); ct != "image/png" {
+	if ct := rec.Header().Get("Content-Type"); ct != "image/x-icon" {
 		t.Errorf("favicon.ico content type = %q", ct)
 	}
 }
